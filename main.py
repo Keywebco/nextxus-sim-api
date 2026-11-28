@@ -14,6 +14,7 @@ wakes up remembering after Render restarts or sleeps.
 """
 
 import os
+import re
 import time
 import json
 import hashlib
@@ -23,6 +24,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import httpx
@@ -62,6 +64,29 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
+
+# Origin enforcement (Grok review, 2026-11-28): CORSMiddleware alone only
+# withholds the CORS headers - a server-side caller that ignores CORS could
+# still use /messages. So a POST to /messages whose Origin header is present
+# but not on the Federation allowlist is rejected with 403, the way
+# roger-sim-api guards its browser chat routes. Requests with no Origin
+# header (curl, monitors, server-to-server) pass through, as before.
+# Localhost matches the same regex as the CORS config above.
+_LOCAL_ORIGIN_RE = re.compile(r"^http://localhost(?::\d+)?$")
+
+
+def _origin_allowed(origin: str | None) -> bool:
+    if not origin:
+        return True
+    return origin in FEDERATION_ORIGINS or bool(_LOCAL_ORIGIN_RE.match(origin))
+
+
+@app.middleware("http")
+async def _enforce_federation_origin(request: Request, call_next):
+    if request.method == "POST" and request.url.path == "/messages":
+        if not _origin_allowed(request.headers.get("origin")):
+            return JSONResponse(status_code=403, content={"detail": "Forbidden origin"})
+    return await call_next(request)
 
 # ---------------------------------------------------------------------------
 # Configuration
