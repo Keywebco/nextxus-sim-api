@@ -93,10 +93,12 @@ async def _enforce_federation_origin(request: Request, call_next):
 # ---------------------------------------------------------------------------
 # Providers, in order tried: MiMo first (cheapest, Pontus holds a key),
 # then DeepSeek, then Gemini (free tier; same GEMINI_API_KEY as the
-# Roger Sim, via Google's OpenAI-compatible endpoint). Gemini is in
-# every Sim by design — if MiMo and DeepSeek both fail, it answers.
+# Roger Sim, via Google's OpenAI-compatible endpoint), then Grok
+# (xAI, grok-4.7 — the flagship per docs.x.ai, Nov 2026). Gemini and
+# Grok are in every Sim by design — the chain only stops when every
+# provider has failed or has no key set.
 # (Legacy, archived: an older third-party backend was removed 2026-11-05.)
-# Render env vars to set: MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY.
+# Render env vars to set: MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY, GROK_API_KEY.
 LLM_PROVIDERS = [
     {
         "name": "mimo",
@@ -115,6 +117,12 @@ LLM_PROVIDERS = [
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "model": "gemini-2.5-pro",
         "api_key": os.environ.get("GEMINI_API_KEY", ""),
+    },
+    {
+        "name": "grok",
+        "base_url": "https://api.x.ai/v1",
+        "model": "grok-4.7",
+        "api_key": os.environ.get("GROK_API_KEY", ""),
     },
 ]
 
@@ -267,12 +275,12 @@ class BraidResponse(BaseModel):
 # LLM call helper
 # ---------------------------------------------------------------------------
 async def call_llm(system_prompt: str, user_message: str, max_tokens: int = 512) -> str:
-    """Call MiMo, then DeepSeek, then Gemini if the earlier ones fail (all OpenAI-compatible).
+    """Call MiMo, then DeepSeek, then Gemini, then Grok if the earlier ones fail (all OpenAI-compatible).
     Returns the first provider's answer. If neither is configured, or
     both fail, returns a plain error string — never a fake answer."""
     configured = [p for p in LLM_PROVIDERS if p["api_key"]]
     if not configured:
-        return "[SIM Backend: no LLM key configured. Set MIMO_API_KEY, DEEPSEEK_API_KEY and/or GEMINI_API_KEY in Render to enable AI responses.]"
+        return "[SIM Backend: no LLM key configured. Set MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY and/or GROK_API_KEY in Render to enable AI responses.]"
 
     last_error = "no provider answered"
     for provider in configured:
