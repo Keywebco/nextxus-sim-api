@@ -101,7 +101,7 @@ async def _enforce_federation_origin(request: Request, call_next):
 # a DeepAI Pro subscription). The chain only stops when every provider
 # has failed or has no key set.
 # (Legacy, archived: an older third-party backend was removed 2026-11-05.)
-# Render env vars to set: MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY, GROK_API_KEY, DEEPAI_API_KEY.
+# Render env vars to set: MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY, XAI_API_KEY, DEEPAI_API_KEY.
 LLM_PROVIDERS = [
     {
         "name": "mimo",
@@ -125,7 +125,7 @@ LLM_PROVIDERS = [
         "name": "grok",
         "base_url": "https://api.x.ai/v1",
         "model": "grok-4.7",
-        "api_key": os.environ.get("GROK_API_KEY", ""),
+        "api_key": os.environ.get("XAI_API_KEY", ""),
     },
     {
         "name": "deepai",
@@ -290,7 +290,7 @@ async def call_llm(system_prompt: str, user_message: str, max_tokens: int = 512)
     both fail, returns a plain error string — never a fake answer."""
     configured = [p for p in LLM_PROVIDERS if p["api_key"]]
     if not configured:
-        return "[SIM Backend: no LLM key configured. Set MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY, GROK_API_KEY and/or DEEPAI_API_KEY in Render to enable AI responses.]"
+        return "[SIM Backend: no LLM key configured. Set MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY, XAI_API_KEY and/or DEEPAI_API_KEY in Render to enable AI responses.]"
 
     last_error = "no provider answered"
     for provider in configured:
