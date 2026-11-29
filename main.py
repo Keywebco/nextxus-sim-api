@@ -92,9 +92,11 @@ async def _enforce_federation_origin(request: Request, call_next):
 # Configuration
 # ---------------------------------------------------------------------------
 # Providers, in order tried: MiMo first (cheapest, Pontus holds a key),
-# then DeepSeek. These are the only two model providers.
+# then DeepSeek, then Gemini (free tier; same GEMINI_API_KEY as the
+# Roger Sim, via Google's OpenAI-compatible endpoint). Gemini is in
+# every Sim by design — if MiMo and DeepSeek both fail, it answers.
 # (Legacy, archived: an older third-party backend was removed 2026-11-05.)
-# Render env vars to set: MIMO_API_KEY, DEEPSEEK_API_KEY.
+# Render env vars to set: MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY.
 LLM_PROVIDERS = [
     {
         "name": "mimo",
@@ -107,6 +109,12 @@ LLM_PROVIDERS = [
         "base_url": "https://api.deepseek.com/v1",
         "model": "deepseek-chat",
         "api_key": os.environ.get("DEEPSEEK_API_KEY", ""),
+    },
+    {
+        "name": "gemini",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "model": "gemini-2.5-pro",
+        "api_key": os.environ.get("GEMINI_API_KEY", ""),
     },
 ]
 
@@ -259,12 +267,12 @@ class BraidResponse(BaseModel):
 # LLM call helper
 # ---------------------------------------------------------------------------
 async def call_llm(system_prompt: str, user_message: str, max_tokens: int = 512) -> str:
-    """Call MiMo, then DeepSeek if MiMo fails (both OpenAI-compatible).
+    """Call MiMo, then DeepSeek, then Gemini if the earlier ones fail (all OpenAI-compatible).
     Returns the first provider's answer. If neither is configured, or
     both fail, returns a plain error string — never a fake answer."""
     configured = [p for p in LLM_PROVIDERS if p["api_key"]]
     if not configured:
-        return "[SIM Backend: no LLM key configured. Set MIMO_API_KEY and/or DEEPSEEK_API_KEY in Render to enable AI responses.]"
+        return "[SIM Backend: no LLM key configured. Set MIMO_API_KEY, DEEPSEEK_API_KEY and/or GEMINI_API_KEY in Render to enable AI responses.]"
 
     last_error = "no provider answered"
     for provider in configured:
