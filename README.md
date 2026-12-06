@@ -2,7 +2,7 @@
 
 The Phase 2 backend for the NextXus SIM — a FastAPI service that powers AI simulation conversations. It serves the `/messages` and `/braid` endpoints, calling MiMo first and DeepSeek as the fallback, both over OpenAI-compatible endpoints. The Next-Xus Federation stack is GitHub, Google Drive, the Federation repositories, and the Immutable HumanCodex. Catalyst and Pontus load the HumanCodex core rulebook (`knowledge/HUMANCODEX-CORE.md`, refreshed at startup from `Keywebco/sovereign-knowledge-os`) into their system prompts. It deploys to Render via Docker.
 
-**Live:** https://next-xus.net/nextxus-sim-api/ (the service itself deploys to Render — see `render.yaml`; the SIM front end talks to it)
+**Live:** https://next-xus.net/ (the service itself deploys to Render — see `render.yaml`; the SIM front end talks to it)
 
 ## What's here
 
