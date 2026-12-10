@@ -101,8 +101,23 @@ async def _enforce_federation_origin(request: Request, call_next):
 # a DeepAI Pro subscription). The chain only stops when every provider
 # has failed or has no key set.
 # (Legacy, archived: an older third-party backend was removed 2026-11-05.)
-# Render env vars to set: MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY, XAI_API_KEY, DEEPAI_API_KEY.
+# Render env vars to set: OPENROUTER_API_KEY, MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY, XAI_API_KEY, DEEPAI_API_KEY.
 LLM_PROVIDERS = [
+    {
+        # OpenRouter FREE router (Roger via Pontus, Dec 10, 2026). Easy tasks try it
+        # first and spend $0; "openrouter/free" only picks free models. A 429 daily
+        # cap, 402, 403, 5xx or an empty reply falls through to MiMo, DeepSeek,
+        # Gemini, Grok, DeepAI, so the chain never fails closed. Hard tasks
+        # (difficulty="hard", max_tokens over 2500, or a prompt over 12000
+        # characters) keep it last.
+        "name": "openrouter",
+        "free": True,
+        "base_url": "https://openrouter.ai/api/v1",
+        "model": "openrouter/free",
+        "api_key": os.environ.get("OPENROUTER_API_KEY", ""),
+        "headers": {"HTTP-Referer": "https://next-xus.net", "X-Title": "Next-Xus Sim"},
+        "extra_body": {"reasoning": {"enabled": False}},
+    },
     {
         "name": "mimo",
         "base_url": "https://api.xiaomimimo.com/v1",
@@ -284,11 +299,32 @@ class BraidResponse(BaseModel):
 # ---------------------------------------------------------------------------
 # LLM call helper
 # ---------------------------------------------------------------------------
-async def call_llm(system_prompt: str, user_message: str, max_tokens: int = 512) -> str:
-    """Call MiMo, then DeepSeek, then Gemini, then Grok, then DeepAI if the earlier ones fail (DeepAI is the one exception: form-data, not OpenAI-compatible).
+HARD_PROMPT_CHARS = 12000
+HARD_MAX_TOKENS = 2500
+
+
+def task_is_hard(system_prompt: str, user_message: str, max_tokens: int, difficulty: str = "") -> bool:
+    d = (difficulty or "").strip().lower()
+    if d == "hard":
+        return True
+    if d == "easy":
+        return False
+    return len(system_prompt or "") + len(user_message or "") > HARD_PROMPT_CHARS or int(max_tokens or 0) > HARD_MAX_TOKENS
+
+
+def order_providers(configured: list, hard: bool) -> list:
+    """Free-first: easy tasks put free OpenRouter first, hard tasks put it last."""
+    free = [p for p in configured if p.get("free")]
+    rest = [p for p in configured if not p.get("free")]
+    return rest + free if hard else free + rest
+
+
+async def call_llm(system_prompt: str, user_message: str, max_tokens: int = 512, difficulty: str = "") -> str:
+    """Call OpenRouter free (easy tasks), then MiMo, then DeepSeek, then Gemini, then Grok, then DeepAI if the earlier ones fail (DeepAI is the one exception: form-data, not OpenAI-compatible).
     Returns the first provider's answer. If neither is configured, or
     both fail, returns a plain error string — never a fake answer."""
     configured = [p for p in LLM_PROVIDERS if p["api_key"]]
+    configured = order_providers(configured, task_is_hard(system_prompt, user_message, max_tokens, difficulty))
     if not configured:
         return "[SIM Backend: no LLM key configured. Set MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY, XAI_API_KEY and/or DEEPAI_API_KEY in Render to enable AI responses.]"
 
@@ -324,8 +360,10 @@ async def call_llm(system_prompt: str, user_message: str, max_tokens: int = 512)
         headers = {
             "Authorization": f"Bearer {provider['api_key']}",
             "Content-Type": "application/json",
+            **(provider.get("headers") or {}),
         }
         payload = {
+            **(provider.get("extra_body") or {}),
             "model": provider["model"],
             "messages": [
                 {"role": "system", "content": system_prompt},
@@ -343,7 +381,12 @@ async def call_llm(system_prompt: str, user_message: str, max_tokens: int = 512)
                 )
                 resp.raise_for_status()
                 data = resp.json()
-                return data["choices"][0]["message"]["content"]
+                text = data["choices"][0]["message"]["content"]
+                if not (text or "").strip():
+                    # A free reasoning model can answer 200 with empty content: try the next provider.
+                    last_error = f"{provider['name']} returned an empty reply"
+                    continue
+                return text
             except httpx.HTTPStatusError as e:
                 last_error = f"{provider['name']} returned {e.response.status_code}"
                 continue
