@@ -10,7 +10,7 @@ import httpx
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 KEYS = {"OPENROUTER_API_KEY": "dummy-or", "MIMO_API_KEY": "dummy-mimo", "DEEPSEEK_API_KEY": "dummy-ds", "GEMINI_API_KEY": "dummy-gem"}
-ALL = ["OPENROUTER_API_KEY", "MIMO_API_KEY", "DEEPSEEK_API_KEY", "GEMINI_API_KEY", "XAI_API_KEY", "DEEPAI_API_KEY"]
+ALL = ["OPENROUTER_API_KEY", "MIMO_API_KEY", "DEEPSEEK_API_KEY", "GEMINI_API_KEY", "XAI_API_KEY", "DEEPAI_API_KEY"]  # the last two must be ignored
 
 
 def load(env):
@@ -89,3 +89,12 @@ def test_openrouter_429_402_5xx_and_empty_fall_through_never_closed():
     m = load(KEYS)
     out, names, _ = ask(m, {"openrouter": 429, "mimo": 500, "deepseek": 402})
     assert out == "answer from gemini" and names == ["openrouter", "mimo", "deepseek", "gemini"]
+
+
+def test_grok_and_deepai_are_gone_even_if_their_keys_are_set():
+    m = load({**KEYS, "XAI_API_KEY": "dummy-xai", "DEEPAI_API_KEY": "dummy-deepai"})
+    assert [p["name"] for p in m.LLM_PROVIDERS] == ["openrouter", "mimo", "deepseek", "gemini"]
+    out, names, calls = ask(m, {"openrouter": 500, "mimo": 500, "deepseek": 500, "gemini": 500})
+    assert names == ["openrouter", "mimo", "deepseek", "gemini"]
+    assert out.startswith("[SIM Backend: LLM call failed")
+    assert not any("x.ai" in str(c) or "deepai" in str(c).lower() for c in calls)

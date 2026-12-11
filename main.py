@@ -91,23 +91,19 @@ async def _enforce_federation_origin(request: Request, call_next):
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-# Providers, in order tried: MiMo first (cheapest, Pontus holds a key),
-# then DeepSeek, then Gemini (free tier; same GEMINI_API_KEY as the
-# Roger Sim, via Google's OpenAI-compatible endpoint), then Grok
-# (xAI, grok-4.7 — the flagship per docs.x.ai, Nov 2026), then DeepAI
-# last (text-generator; NOT OpenAI-compatible — form-data + api-key
-# header, answered as {"output": "..."}; an old, weak model, kept as
-# the last resort because it is better than silence. API access needs
-# a DeepAI Pro subscription). The chain only stops when every provider
-# has failed or has no key set.
+# Providers, in order tried: OpenRouter free first (easy tasks), then MiMo,
+# then DeepSeek, then Gemini (free tier; same GEMINI_API_KEY as the Roger Sim,
+# via Google's OpenAI-compatible endpoint). Grok/xAI and DeepAI were removed on
+# Dec 11, 2026 (Roger: Federation AIs never use Grok). The chain only stops when
+# every provider has failed or has no key set.
 # (Legacy, archived: an older third-party backend was removed 2026-11-05.)
-# Render env vars to set: OPENROUTER_API_KEY, MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY, XAI_API_KEY, DEEPAI_API_KEY.
+# Render env vars read: OPENROUTER_API_KEY, MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY.
 LLM_PROVIDERS = [
     {
         # OpenRouter FREE router (Roger via Pontus, Dec 10, 2026). Easy tasks try it
         # first and spend $0; "openrouter/free" only picks free models. A 429 daily
         # cap, 402, 403, 5xx or an empty reply falls through to MiMo, DeepSeek,
-        # Gemini, Grok, DeepAI, so the chain never fails closed. Hard tasks
+        # Gemini, so the chain never fails closed. Hard tasks
         # (difficulty="hard", max_tokens over 2500, or a prompt over 12000
         # characters) keep it last.
         "name": "openrouter",
@@ -135,19 +131,6 @@ LLM_PROVIDERS = [
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "model": "gemini-2.5-pro",
         "api_key": os.environ.get("GEMINI_API_KEY", ""),
-    },
-    {
-        "name": "grok",
-        "base_url": "https://api.x.ai/v1",
-        "model": "grok-4.7",
-        "api_key": os.environ.get("XAI_API_KEY", ""),
-    },
-    {
-        "name": "deepai",
-        "base_url": "https://api.deepai.org/api",
-        "model": "text-generator",
-        "api_key": os.environ.get("DEEPAI_API_KEY", ""),
-        "kind": "deepai",
     },
 ]
 
@@ -320,43 +303,16 @@ def order_providers(configured: list, hard: bool) -> list:
 
 
 async def call_llm(system_prompt: str, user_message: str, max_tokens: int = 512, difficulty: str = "") -> str:
-    """Call OpenRouter free (easy tasks), then MiMo, then DeepSeek, then Gemini, then Grok, then DeepAI if the earlier ones fail (DeepAI is the one exception: form-data, not OpenAI-compatible).
+    """Call OpenRouter free (easy tasks), then MiMo, then DeepSeek, then Gemini if the earlier ones fail.
     Returns the first provider's answer. If neither is configured, or
     both fail, returns a plain error string — never a fake answer."""
     configured = [p for p in LLM_PROVIDERS if p["api_key"]]
     configured = order_providers(configured, task_is_hard(system_prompt, user_message, max_tokens, difficulty))
     if not configured:
-        return "[SIM Backend: no LLM key configured. Set MIMO_API_KEY, DEEPSEEK_API_KEY, GEMINI_API_KEY, XAI_API_KEY and/or DEEPAI_API_KEY in Render to enable AI responses.]"
+        return "[SIM Backend: no LLM key configured. Set OPENROUTER_API_KEY, MIMO_API_KEY, DEEPSEEK_API_KEY and/or GEMINI_API_KEY in Render to enable AI responses.]"
 
     last_error = "no provider answered"
     for provider in configured:
-        if provider.get("kind") == "deepai":
-            # DeepAI is not OpenAI-compatible: its text API takes form-data
-            # with a `text` field, an `api-key` header, and answers
-            # {"output": "..."}. Last in the chain; an old, weak model —
-            # better than silence when every other provider is down.
-            # API access needs a DeepAI Pro subscription.
-            try:
-                combined = system_prompt + "\n\n" + user_message
-                async with httpx.AsyncClient(timeout=60.0) as client:
-                    resp = await client.post(
-                        f"{provider['base_url']}/text-generator",
-                        headers={"api-key": provider["api_key"]},
-                        files={"text": (None, combined)},
-                    )
-                    resp.raise_for_status()
-                    data = resp.json()
-                    out = data.get("output")
-                    if isinstance(out, str) and out.strip():
-                        return out
-                    last_error = "deepai returned no text"
-                    continue
-            except httpx.HTTPStatusError as e:
-                last_error = f"deepai returned {e.response.status_code}"
-                continue
-            except Exception as e:
-                last_error = f"deepai call failed — {type(e).__name__}"
-                continue
         headers = {
             "Authorization": f"Bearer {provider['api_key']}",
             "Content-Type": "application/json",
