@@ -12,6 +12,8 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      # XAI_API_KEY and DEEPAI_API_KEY are NO LONGER READ by the code (Grok and DeepAI removed Dec 11, 2026).
+      # Listed only so a Blueprint sync never touches the Render env; Roger removes the values himself.
       - key: XAI_API_KEY
         sync: false
       - key: DEEPAI_API_KEY
